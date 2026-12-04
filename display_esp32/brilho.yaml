@@ -1,0 +1,189 @@
+select:
+  - platform: template
+    id: modo_display
+    name: "Modo Display"
+    icon: "mdi:brightness-auto"
+    optimistic: true
+    restore_value: true
+    initial_option: "Automatico"
+    options:
+      - "Automatico"
+      - "Brilho Configurado"
+      - "Desligado"
+    on_value:
+      then:
+        # Atualiza o icone na tela do relogio
+        - lvgl.label.update:
+            id: label_icone_modo_display
+            text: !lambda |-
+              if (x == "Desligado") return std::string("\U000F0D9B");
+              if (x == "Brilho Configurado") return std::string("\U000F00DF");
+              return std::string("\U000F00E0");
+        # Aplica imediatamente o comportamento do modo selecionado
+        - if:
+            condition:
+              lambda: 'return x == "Desligado";'
+            then:
+              - script.stop: temporizador_descanso
+              - globals.set:
+                  id: relogio_iluminado
+                  value: 'false'
+              - light.turn_off:
+                  id: backlight
+                  transition_length: 300ms
+            else:
+              - if:
+                  condition:
+                    lambda: 'return id(tela_atual) == 1 && !id(relogio_iluminado);'
+                  then:
+                    - script.execute: ajustar_brilho_descanso
+                  else:
+                    - script.execute: aplicar_brilho_ativo
+
+sensor:
+  - platform: adc
+    id: sensor_ldr
+    name: "Luminosidade Display"
+    pin: GPIO34
+    attenuation: 12db
+    update_interval: 3s
+    filters:
+      - sliding_window_moving_average:
+          window_size: 4
+          send_every: 1
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto) && id(modo_display).state == "Automatico" && id(tela_atual) == 1 && !id(relogio_iluminado);'
+            then:
+              - script.execute: ajustar_brilho_descanso
+
+  - platform: homeassistant
+    id: brilho_minimo_ha
+    entity_id: input_number.display_brilho_minimo
+    internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto) && id(tela_atual) == 1 && !id(relogio_iluminado);'
+            then:
+              - script.execute: ajustar_brilho_descanso
+
+  - platform: homeassistant
+    id: brilho_maximo_ha
+    entity_id: input_number.display_brilho_maximo
+    internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto);'
+            then:
+              - if:
+                  condition:
+                    lambda: 'return id(tela_atual) == 1 && !id(relogio_iluminado);'
+                  then:
+                    - script.execute: ajustar_brilho_descanso
+                  else:
+                    - script.execute: aplicar_brilho_ativo
+
+script:
+  # Brilho quando o usuario esta interagindo (100% no Automatico ou o valor fixo configurado)
+  - id: aplicar_brilho_ativo
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(modo_display).state == "Desligado";'
+          then:
+            - light.turn_off:
+                id: backlight
+          else:
+            - light.turn_on:
+                id: backlight
+                transition_length: 200ms
+                brightness: !lambda |-
+                  if (id(modo_display).state == "Brilho Configurado") {
+                    float b_max = (id(brilho_maximo_ha).has_state() && !std::isnan(id(brilho_maximo_ha).state))
+                                  ? (id(brilho_maximo_ha).state / 100.0f) : 0.70f;
+                    return std::max(0.05f, std::min(1.00f, b_max));
+                  }
+                  return 1.00f;
+
+  # Brilho em repouso: respeita Desligado, Brilho Configurado ou curva LDR do Automatico
+  - id: ajustar_brilho_descanso
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(modo_display).state == "Desligado";'
+          then:
+            - light.turn_off:
+                id: backlight
+          else:
+            - light.turn_on:
+                id: backlight
+                transition_length: 1s
+                brightness: !lambda |-
+                  float b_min = (id(brilho_minimo_ha).has_state() && !std::isnan(id(brilho_minimo_ha).state))
+                                ? (id(brilho_minimo_ha).state / 100.0f) : 0.05f;
+                  float b_max = (id(brilho_maximo_ha).has_state() && !std::isnan(id(brilho_maximo_ha).state))
+                                ? (id(brilho_maximo_ha).state / 100.0f) : 0.70f;
+
+                  if (b_min < 0.01f) b_min = 0.01f;
+                  if (b_max > 1.00f) b_max = 1.00f;
+                  if (b_min > b_max) b_min = b_max;
+
+                  if (id(modo_display).state == "Brilho Configurado") {
+                    return b_max;
+                  }
+
+                  if (!id(sensor_ldr).has_state() || std::isnan(id(sensor_ldr).state)) {
+                    return (b_min + b_max) / 2.0f;
+                  }
+
+                  const float v_claro = 0.14f;
+                  const float v_escuro = 3.00f;
+                  float v = id(sensor_ldr).state;
+
+                  if (v <= v_claro) return b_max;
+                  if (v >= v_escuro) return b_min;
+
+                  float fator_luz = (v_escuro - v) / (v_escuro - v_claro);
+                  return b_min + (fator_luz * (b_max - b_min));
+
+  # 10s para apagar iluminacao temporaria do relogio; 30s para sair da tela de controles
+  - id: temporizador_descanso
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(tela_atual) == 2;'
+          then:
+            - delay: 30s
+          else:
+            - delay: 10s
+      - wait_until:
+          condition:
+            lambda: 'return !id(toque_pressionado);'
+      - if:
+          condition:
+            lambda: 'return id(sistema_pronto) && id(tela_atual) == 1 && id(relogio_iluminado);'
+          then:
+            - globals.set:
+                id: relogio_iluminado
+                value: 'false'
+            - script.execute: ajustar_brilho_descanso
+      - if:
+          condition:
+            lambda: 'return id(sistema_pronto) && id(tela_atual) == 2;'
+          then:
+            - script.execute: atualizar_tela_inicial
+            - script.execute: ajustar_brilho_descanso
+      - if:
+          condition:
+            lambda: 'return id(sistema_pronto) && id(tela_atual) == 3;'
+          then:
+            - script.execute: ajustar_brilho_descanso

@@ -1,0 +1,554 @@
+text_sensor:
+  - platform: homeassistant
+    id: quantidade_botoes
+    entity_id: input_select.display_quantidade_botoes
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto) && id(tela_atual) == 2;'
+            then:
+              - script.execute: aplicar_layout
+
+  # --- Slot 1 ---
+  - platform: homeassistant
+    id: nome_1
+    entity_id: input_text.display_botao_1_nome
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: [nome_1_layout1, nome_1_layout2, nome_1_layout3, nome_1_layout4]
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: icone_1
+    entity_id: input_select.display_botao_1_icone
+    on_value:
+      then:
+        - script.execute:
+            id: atualizar_icone_slot
+            slot: 1
+            nome_icone: !lambda return x;
+
+  - platform: homeassistant
+    id: estado_slot_1
+    entity_id: sensor.display_botao_1_estado
+    on_value:
+      then:
+        - lvgl.widget.update:
+            id: [botao_1_layout1, botao_1_layout2, botao_1_layout3, botao_1_layout4]
+            state:
+              checked: !lambda 'return x == "on";'
+              disabled: !lambda 'return x != "on" && x != "off";'
+
+  # --- Slot 2 ---
+  - platform: homeassistant
+    id: nome_2
+    entity_id: input_text.display_botao_2_nome
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: [nome_2_layout2, nome_2_layout3, nome_2_layout4]
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: icone_2
+    entity_id: input_select.display_botao_2_icone
+    on_value:
+      then:
+        - script.execute:
+            id: atualizar_icone_slot
+            slot: 2
+            nome_icone: !lambda return x;
+
+  - platform: homeassistant
+    id: estado_slot_2
+    entity_id: sensor.display_botao_2_estado
+    on_value:
+      then:
+        - lvgl.widget.update:
+            id: [botao_2_layout2, botao_2_layout3, botao_2_layout4]
+            state:
+              checked: !lambda 'return x == "on";'
+              disabled: !lambda 'return x != "on" && x != "off";'
+
+  # --- Slot 3 ---
+  - platform: homeassistant
+    id: nome_3
+    entity_id: input_text.display_botao_3_nome
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: [nome_3_layout3, nome_3_layout4]
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: icone_3
+    entity_id: input_select.display_botao_3_icone
+    on_value:
+      then:
+        - script.execute:
+            id: atualizar_icone_slot
+            slot: 3
+            nome_icone: !lambda return x;
+
+  - platform: homeassistant
+    id: estado_slot_3
+    entity_id: sensor.display_botao_3_estado
+    on_value:
+      then:
+        - lvgl.widget.update:
+            id: [botao_3_layout3, botao_3_layout4]
+            state:
+              checked: !lambda 'return x == "on";'
+              disabled: !lambda 'return x != "on" && x != "off";'
+
+  # --- Slot 4 ---
+  - platform: homeassistant
+    id: nome_4
+    entity_id: input_text.display_botao_4_nome
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: [nome_4_layout4]
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: icone_4
+    entity_id: input_select.display_botao_4_icone
+    on_value:
+      then:
+        - script.execute:
+            id: atualizar_icone_slot
+            slot: 4
+            nome_icone: !lambda return x;
+
+  - platform: homeassistant
+    id: estado_slot_4
+    entity_id: sensor.display_botao_4_estado
+    on_value:
+      then:
+        - lvgl.widget.update:
+            id: [botao_4_layout4]
+            state:
+              checked: !lambda 'return x == "on";'
+              disabled: !lambda 'return x != "on" && x != "off";'
+
+script:
+  - id: acionar_slot_controle
+    mode: parallel
+    parameters:
+      slot: string
+    then:
+      - homeassistant.action:
+          action: script.display_acionar_botao
+          data:
+            slot: !lambda return slot;
+          on_error:
+            - logger.log:
+                level: ERROR
+                format: "Falha ao acionar o slot %s no Home Assistant"
+                args: ['slot.c_str()']
+      - script.execute: temporizador_descanso
+
+  - id: voltar_para_relogio
+    mode: restart
+    then:
+      - script.stop: temporizador_descanso
+      - globals.set:
+          id: relogio_iluminado
+          value: 'false'
+      - globals.set:
+          id: manter_relogio
+          value: 'true'
+      - globals.set:
+          id: tela_atual
+          value: '1'
+      - lvgl.page.show: descanso_page
+      - script.execute: ajustar_brilho_descanso
+
+  - id: atualizar_icone_slot
+    mode: parallel
+    parameters:
+      slot: int
+      nome_icone: string
+    then:
+      - lambda: |-
+          std::string glyph = "\U000F0336";
+          if (nome_icone == "lightbulb") glyph = "\U000F0335";
+          else if (nome_icone == "power") glyph = "\U000F0425";
+          else if (nome_icone == "television") glyph = "\U000F0502";
+          else if (nome_icone == "fan") glyph = "\U000F0210";
+
+          if (slot == 1) {
+            lv_label_set_text(id(icone_1_layout1), glyph.c_str());
+            lv_label_set_text(id(icone_1_layout2), glyph.c_str());
+            lv_label_set_text(id(icone_1_layout3), glyph.c_str());
+            lv_label_set_text(id(icone_1_layout4), glyph.c_str());
+          } else if (slot == 2) {
+            lv_label_set_text(id(icone_2_layout2), glyph.c_str());
+            lv_label_set_text(id(icone_2_layout3), glyph.c_str());
+            lv_label_set_text(id(icone_2_layout4), glyph.c_str());
+          } else if (slot == 3) {
+            lv_label_set_text(id(icone_3_layout3), glyph.c_str());
+            lv_label_set_text(id(icone_3_layout4), glyph.c_str());
+          } else if (slot == 4) {
+            lv_label_set_text(id(icone_4_layout4), glyph.c_str());
+          }
+
+  - id: aplicar_layout
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(quantidade_botoes).state == "1";'
+          then:
+            - lvgl.page.show: controles_1_page
+      - if:
+          condition:
+            lambda: 'return id(quantidade_botoes).state == "2";'
+          then:
+            - lvgl.page.show: controles_2_page
+      - if:
+          condition:
+            lambda: 'return id(quantidade_botoes).state == "3";'
+          then:
+            - lvgl.page.show: controles_3_page
+      - if:
+          condition:
+            lambda: 'return id(quantidade_botoes).state == "4";'
+          then:
+            - lvgl.page.show: controles_4_page
+
+  - id: abrir_controles
+    mode: restart
+    then:
+      - delay: 500ms
+      - wait_until:
+          condition:
+            lambda: 'return !id(toque_pressionado);'
+      - delay: 100ms
+      - if:
+          condition:
+            lambda: 'return id(sistema_pronto);'
+          then:
+            - globals.set:
+                id: tela_atual
+                value: '2'
+            - script.execute: aplicar_layout
+            - script.execute: aplicar_brilho_ativo
+            - script.execute: temporizador_descanso
+
+lvgl:
+  pages:
+    # --- Tela 2A: Layout 1 Botao ---
+    - id: controles_1_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - button:
+            id: botao_1_layout1
+            x: 25
+            y: 16
+            width: 270
+            height: 190
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_1_layout1
+                  align: CENTER
+                  y: -28
+                  text_font: mdi_64
+                  text: "\U000F0336"
+              - label:
+                  id: nome_1_layout1
+                  align: CENTER
+                  y: 48
+                  width: 254
+                  text_align: CENTER
+                  long_mode: DOT
+                  text: "Botao 1"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "1"
+        - button: &btn_voltar_relogio
+            x: 0
+            y: 212
+            width: 40
+            height: 26
+            bg_opa: TRANSP
+            border_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  clickable: false
+                  text: "\U000F0954"
+                  text_font: mdi_nav_icons
+            on_short_click:
+              - script.execute: voltar_para_relogio
+
+    # --- Tela 2B: Layout 2 Botoes ---
+    - id: controles_2_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - button:
+            id: botao_1_layout2
+            x: 8
+            y: 20
+            width: 145
+            height: 184
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_1_layout2
+                  align: CENTER
+                  y: -20
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_1_layout2
+                  align: CENTER
+                  y: 42
+                  width: 129
+                  text_align: CENTER
+                  long_mode: DOT
+                  text: "Botao 1"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "1"
+        - button:
+            id: botao_2_layout2
+            x: 167
+            y: 20
+            width: 145
+            height: 184
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_2_layout2
+                  align: CENTER
+                  y: -20
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_2_layout2
+                  align: CENTER
+                  y: 42
+                  width: 129
+                  text_align: CENTER
+                  long_mode: DOT
+                  text: "Botao 2"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "2"
+        - button: *btn_voltar_relogio
+
+    # --- Tela 2C: Layout 3 Botoes ---
+    - id: controles_3_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - button:
+            id: botao_1_layout3
+            x: 8
+            y: 10
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_1_layout3
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_1_layout3
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 1"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "1"
+        - button:
+            id: botao_2_layout3
+            x: 167
+            y: 10
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_2_layout3
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_2_layout3
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 2"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "2"
+        - button:
+            id: botao_3_layout3
+            x: 87
+            y: 114
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_3_layout3
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_3_layout3
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 3"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "3"
+        - button: *btn_voltar_relogio
+
+    # --- Tela 2D: Layout 4 Botoes ---
+    - id: controles_4_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - button:
+            id: botao_1_layout4
+            x: 8
+            y: 10
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_1_layout4
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_1_layout4
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 1"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "1"
+        - button:
+            id: botao_2_layout4
+            x: 167
+            y: 10
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_2_layout4
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_2_layout4
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 2"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "2"
+        - button:
+            id: botao_3_layout4
+            x: 8
+            y: 114
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_3_layout4
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_3_layout4
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 3"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "3"
+        - button:
+            id: botao_4_layout4
+            x: 167
+            y: 114
+            width: 145
+            height: 92
+            checkable: true
+            widgets:
+              - label:
+                  id: icone_4_layout4
+                  align: CENTER
+                  y: -8
+                  text_font: mdi_42
+                  text: "\U000F0336"
+              - label:
+                  id: nome_4_layout4
+                  align: CENTER
+                  y: 27
+                  width: 129
+                  text_align: CENTER
+                  text_font: fonte_nome_pequeno
+                  long_mode: DOT
+                  text: "Botao 4"
+            on_short_click:
+              - script.execute:
+                  id: acionar_slot_controle
+                  slot: "4"
+        - button: *btn_voltar_relogio

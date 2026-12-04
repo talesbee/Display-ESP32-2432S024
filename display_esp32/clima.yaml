@@ -1,0 +1,39 @@
+sensor:
+  - platform: aht10
+    variant: AHT10
+    i2c_id: bus_a
+    address: 0x38
+    update_interval: 30s
+    temperature:
+      id: temp_aht10
+      name: "Temperatura Display"
+      on_value:
+        then:
+          - script.execute: atualizar_label_clima
+    humidity:
+      id: umid_aht10
+      name: "Umidade Display"
+      on_value:
+        then:
+          - script.execute: atualizar_label_clima
+
+script:
+  - id: atualizar_label_clima
+    mode: restart
+    then:
+      - lvgl.label.update:
+          id: label_clima
+          text: !lambda |-
+            char buf[32];
+            bool tem_temp = id(temp_aht10).has_state() && !std::isnan(id(temp_aht10).state);
+            bool tem_umid = id(umid_aht10).has_state() && !std::isnan(id(umid_aht10).state);
+            if (tem_temp && tem_umid) {
+              snprintf(buf, sizeof(buf), "%.1f°C  |  %.0f%%", id(temp_aht10).state, id(umid_aht10).state);
+            } else if (tem_temp) {
+              snprintf(buf, sizeof(buf), "%.1f°C  |  --%%", id(temp_aht10).state);
+            } else if (tem_umid) {
+              snprintf(buf, sizeof(buf), "--.-°C  |  %.0f%%", id(umid_aht10).state);
+            } else {
+              snprintf(buf, sizeof(buf), "--.-°C  |  --%%");
+            }
+            return std::string(buf);

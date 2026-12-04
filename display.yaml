@@ -1,0 +1,554 @@
+substitutions:
+  device_name: "display-esp32"
+  friendly_name: "Display ESP32"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: WARN
+
+api:
+  id: api_id
+  encryption:
+    key: !secret key
+  homeassistant_states: true
+  homeassistant_services: true
+
+ota:
+  - platform: esphome
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+time:
+  - platform: homeassistant
+    id: hora_atual
+
+packages:
+  brilho: !include display_esp32/brilho.yaml
+  clima: !include display_esp32/clima.yaml
+  spotify: !include display_esp32/spotify.yaml
+  controles: !include display_esp32/controles.yaml
+
+# ==============================================================================
+# HARDWARE
+# ==============================================================================
+spi:
+  id: spi_bus
+  clk_pin: GPIO14
+  mosi_pin: GPIO13
+  miso_pin:
+    number: GPIO12
+    ignore_strapping_warning: true
+
+i2c:
+  id: bus_a
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin: GPIO27
+    frequency: 1000 Hz
+
+  - platform: ledc
+    id: rgb_red_pwm
+    pin: GPIO4
+    frequency: 1000 Hz
+    inverted: true
+
+  - platform: ledc
+    id: rgb_green_pwm
+    pin: GPIO16
+    frequency: 1000 Hz
+    inverted: true
+
+  - platform: ledc
+    id: rgb_blue_pwm
+    pin: GPIO17
+    frequency: 1000 Hz
+    inverted: true
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: "Brilho Display"
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+
+  - platform: rgb
+    id: led_rgb_hardware
+    name: "LED RGB Fisico"
+    red: rgb_red_pwm
+    green: rgb_green_pwm
+    blue: rgb_blue_pwm
+    restore_mode: ALWAYS_OFF
+    gamma_correct: 2.2
+    default_transition_length: 200ms
+
+display:
+  - platform: ili9xxx
+    id: lcd
+    model: ST7789V
+    cs_pin:
+      number: GPIO15
+      ignore_strapping_warning: true
+    dc_pin:
+      number: GPIO2
+      ignore_strapping_warning: true
+    color_order: BGR
+    invert_colors: false
+    dimensions:
+      width: 240
+      height: 320
+    color_palette: 8BIT
+    data_rate: 20MHz
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: xpt2046
+    id: touch
+    display: lcd
+    spi_id: spi_bus
+    cs_pin: GPIO33
+    interrupt_pin: GPIO36
+    update_interval: 50ms
+    threshold: 400
+    calibration:
+      x_min: 373
+      x_max: 3889
+      y_min: 225
+      y_max: 3808
+    transform:
+      swap_xy: true
+      mirror_x: true
+      mirror_y: false
+
+    on_touch:
+      then:
+        - lambda: |-
+            id(toque_pressionado) = true;
+            // Cantos inferiores (rotacao 270): Spotify (esq) e Modo Tela (dir)
+            bool canto_inf_esq = (touch.x >= 205 && touch.x <= 240 && touch.y >= 275 && touch.y <= 320);
+            bool canto_inf_dir = (touch.x >= 205 && touch.x <= 240 && touch.y >= 0 && touch.y <= 45);
+
+            id(toque_botao_spotify_clock) =
+                id(sistema_pronto) && id(tela_atual) == 1 &&
+                id(spotify_estado).has_state() &&
+                (id(spotify_estado).state == "playing" || id(spotify_estado).state == "paused") &&
+                canto_inf_esq;
+
+            id(toque_botao_modo_clock) =
+                id(sistema_pronto) && id(tela_atual) == 1 && canto_inf_dir;
+
+        # Se a tela estiver no modo "Desligado", o toque apenas reativa o modo Automatico
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto) && id(modo_display).state == "Desligado";'
+            then:
+              - select.set:
+                  id: modo_display
+                  option: "Automatico"
+              - globals.set:
+                  id: relogio_iluminado
+                  value: 'true'
+              - light.turn_on:
+                  id: backlight
+                  transition_length: 200ms
+                  brightness: 100%
+              - script.execute: temporizador_descanso
+            else:
+              # Tela 1 (Relogio): 1o toque ilumina em 100%; 2o toque abre controles
+              - if:
+                  condition:
+                    lambda: 'return id(sistema_pronto) && id(tela_atual) == 1 && !id(toque_botao_spotify_clock) && !id(toque_botao_modo_clock);'
+                  then:
+                    - if:
+                        condition:
+                          lambda: 'return !id(relogio_iluminado) && id(modo_display).state == "Automatico";'
+                        then:
+                          - globals.set:
+                              id: relogio_iluminado
+                              value: 'true'
+                          - light.turn_on:
+                              id: backlight
+                              transition_length: 200ms
+                              brightness: 100%
+                          - script.execute: temporizador_descanso
+                        else:
+                          - globals.set:
+                              id: relogio_iluminado
+                              value: 'false'
+                          - globals.set:
+                              id: tela_atual
+                              value: '0'
+                          - script.stop: temporizador_descanso
+                          - script.execute: aplicar_brilho_ativo
+                          - lvgl.label.update:
+                              id: label_status_carregamento
+                              text: "Abrindo controles..."
+                          - lvgl.page.show: carregando_page
+                          - script.execute: abrir_controles
+
+              # Telas 2 e 3 (Controles / Spotify): mantem brilho e reinicia descanso
+              - if:
+                  condition:
+                    lambda: 'return id(sistema_pronto) && (id(tela_atual) == 2 || id(tela_atual) == 3);'
+                  then:
+                    - script.execute: aplicar_brilho_ativo
+                    - script.execute: temporizador_descanso
+
+    on_release:
+      then:
+        - lambda: |-
+            id(toque_pressionado) = false;
+            id(toque_botao_spotify_clock) = false;
+            id(toque_botao_modo_clock) = false;
+
+# ==============================================================================
+# FONTES E ICONES
+# ==============================================================================
+font:
+  - file: "gfonts://Roboto"
+    id: fonte_relogio
+    size: 58
+
+  - file: "gfonts://Roboto"
+    id: fonte_data
+    size: 20
+
+  - file: "gfonts://Roboto"
+    id: fonte_nome_pequeno
+    size: 16
+    glyphsets: [GF_Latin_Kernel]
+    glyphs: "áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÜÇ"
+
+  - file: "gfonts://Roboto"
+    id: fonte_titulo_musica
+    size: 28
+    bpp: 4
+    glyphsets: [GF_Latin_Kernel]
+    glyphs: "áàâãéêíóôõúüçñÁÀÂÃÉÊÍÓÔÕÚÜÇÑ°"
+
+  - file: "gfonts://Roboto"
+    id: fonte_artista
+    size: 18
+    bpp: 4
+    glyphsets: [GF_Latin_Kernel]
+    glyphs: "áàâãéêíóôõúüçñÁÀÂÃÉÊÍÓÔÕÚÜÇÑ°"
+
+  - file: "gfonts://Roboto"
+    id: fonte_status
+    size: 18
+    glyphsets: [GF_Latin_Kernel]
+    glyphs: "áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÜÇ°"
+
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: mdi_spotify_controls
+    size: 42
+    bpp: 4
+    glyphs:
+      - "\U000F03E4" # mdi-pause
+      - "\U000F040A" # mdi-play
+      - "\U000F04AD" # mdi-skip-next
+
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: mdi_64
+    size: 64
+    bpp: 4
+    glyphs:
+      - "\U000F0335" # mdi-lightbulb
+      - "\U000F0336" # mdi-lightbulb-outline
+      - "\U000F0425" # mdi-power
+      - "\U000F0502" # mdi-television
+      - "\U000F0210" # mdi-fan
+
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: mdi_42
+    size: 42
+    bpp: 4
+    glyphs:
+      - "\U000F0335"
+      - "\U000F0336"
+      - "\U000F0425"
+      - "\U000F0502"
+      - "\U000F0210"
+
+  - file: "fonts/materialdesignicons-webfont.ttf"
+    id: mdi_nav_icons
+    size: 22
+    bpp: 4
+    glyphs:
+      - "\U000F04C7" # mdi-spotify
+      - "\U000F0954" # mdi-clock
+      - "\U000F0FB0" # mdi-devices
+      - "\U000F00E0" # mdi-brightness-auto
+      - "\U000F00DF" # mdi-brightness-6
+      - "\U000F0D9B" # mdi-monitor-off
+
+# ==============================================================================
+# ESTADOS GLOBAIS BASE E TELAS INICIAIS
+# ==============================================================================
+globals:
+  - id: sistema_pronto
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: toque_pressionado
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: relogio_iluminado
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: toque_botao_spotify_clock
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: toque_botao_modo_clock
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: manter_relogio
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  # 0 = carregando, 1 = relogio, 2 = controles, 3 = Spotify
+  - id: tela_atual
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+lvgl:
+  displays:
+    - lcd
+  rotation: 270
+  buffer_size: 25%
+  default_font: fonte_data
+
+  theme:
+    dark_mode: true
+    label:
+      text_color: 0xFFFFFF
+    button:
+      bg_color: 0x000000
+      bg_opa: COVER
+      border_color: 0xFFFFFF
+      border_width: 3
+      radius: 18
+      text_color: 0xFFFFFF
+      checked:
+        bg_color: 0x000000
+        border_color: 0x22CC55
+        text_color: 0x22CC55
+      disabled:
+        bg_color: 0x000000
+        border_color: 0xFF3333
+        text_color: 0xFF3333
+      pressed:
+        bg_color: 0x000000
+
+  pages:
+    - id: carregando_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - spinner:
+            id: spinner_carregamento
+            align: CENTER
+            y: -25
+            width: 64
+            height: 64
+            spin_time: 1s
+            arc_length: 90deg
+            arc_width: 8
+            arc_color: 0x333333
+            indicator:
+              arc_color: 0xFFFFFF
+        - label:
+            id: label_status_carregamento
+            align: CENTER
+            y: 55
+            text: "Conectando ao Home Assistant..."
+            text_font: fonte_status
+
+    - id: descanso_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      widgets:
+        - label:
+            id: label_relogio
+            align: CENTER
+            y: -48
+            text: "--:--"
+            text_font: fonte_relogio
+        - label:
+            id: label_data
+            align: CENTER
+            y: 4
+            text: "--/--/----"
+            text_font: fonte_data
+        - label:
+            id: label_clima
+            align: CENTER
+            y: 44
+            text: "--.-°C  |  --%"
+            text_font: fonte_status
+            text_color: 0xCCCCCC
+        - label:
+            align: CENTER
+            y: 88
+            text: "Toque para controlar"
+            text_font: fonte_data
+
+        # Canto inferior esquerdo: Atalho Spotify
+        - button:
+            id: botao_retorno_spotify
+            x: 0
+            y: 212
+            width: 40
+            height: 26
+            bg_opa: TRANSP
+            border_width: 0
+            radius: 8
+            pad_all: 0
+            hidden: true
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  clickable: false
+                  text: "\U000F04C7"
+                  text_font: mdi_nav_icons
+                  text_color: 0x1DB954
+            on_short_click:
+              - script.stop: abrir_controles
+              - globals.set:
+                  id: relogio_iluminado
+                  value: 'false'
+              - globals.set:
+                  id: manter_relogio
+                  value: 'false'
+              - globals.set:
+                  id: tela_atual
+                  value: '3'
+              - lvgl.page.show: spotify_page
+              - script.execute: aplicar_brilho_ativo
+              - script.execute: temporizador_descanso
+
+        # Canto inferior direito: Alternar Modo do Display (Automatico / Brilho Configurado / Desligado)
+        - button:
+            id: botao_modo_display
+            x: 280
+            y: 212
+            width: 40
+            height: 26
+            bg_opa: TRANSP
+            border_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  id: label_icone_modo_display
+                  align: CENTER
+                  clickable: false
+                  text: "\U000F00E0" # mdi-brightness-auto
+                  text_font: mdi_nav_icons
+                  text_color: 0x888888
+            on_short_click:
+              - script.stop: abrir_controles
+              - select.next: modo_display
+
+interval:
+  - interval: 500ms
+    then:
+      - if:
+          condition:
+            and:
+              - api.connected:
+                  state_subscription_only: true
+              - lambda: 'return id(hora_atual).now().is_valid();'
+              - lambda: |-
+                  return id(quantidade_botoes).has_state() &&
+                         id(brilho_minimo_ha).has_state() && id(brilho_maximo_ha).has_state() &&
+                         id(nome_1).has_state() && id(nome_2).has_state() &&
+                         id(nome_3).has_state() && id(nome_4).has_state() &&
+                         id(icone_1).has_state() && id(icone_2).has_state() &&
+                         id(icone_3).has_state() && id(icone_4).has_state() &&
+                         id(estado_slot_1).has_state() && id(estado_slot_2).has_state() &&
+                         id(estado_slot_3).has_state() && id(estado_slot_4).has_state() &&
+                         id(spotify_estado).has_state() && id(spotify_titulo).has_state() &&
+                         id(spotify_artista).has_state();
+          then:
+            - if:
+                condition:
+                  lambda: 'return !id(sistema_pronto);'
+                then:
+                  - globals.set:
+                      id: sistema_pronto
+                      value: 'true'
+                  - globals.set:
+                      id: tela_atual
+                      value: '1'
+                  - script.execute: atualizar_label_clima
+                  - script.execute: atualizar_tela_inicial
+                  - script.execute: ajustar_brilho_descanso
+          else:
+            - if:
+                condition:
+                  lambda: 'return id(sistema_pronto);'
+                then:
+                  - globals.set:
+                      id: sistema_pronto
+                      value: 'false'
+                  - globals.set:
+                      id: tela_atual
+                      value: '0'
+                  - script.stop: temporizador_descanso
+                  - script.stop: abrir_controles
+                  - lvgl.page.show: carregando_page
+                  - light.turn_on:
+                      id: backlight
+                      brightness: 100%
+
+      - lvgl.label.update:
+          id: label_status_carregamento
+          text: !lambda |-
+            if (!id(api_id).is_connected_with_state_subscription()) return "Conectando ao Home Assistant...";
+            if (!id(hora_atual).now().is_valid()) return "Sincronizando horario...";
+            if (!id(quantidade_botoes).has_state() || !id(brilho_minimo_ha).has_state() || !id(brilho_maximo_ha).has_state()) return "Carregando configuracao...";
+            if (!id(spotify_estado).has_state() || !id(spotify_titulo).has_state() || !id(spotify_artista).has_state()) return "Carregando Spotify...";
+            return "Carregando dispositivos...";
+
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(hora_atual).now().is_valid();'
+          then:
+            - lvgl.label.update:
+                id: label_relogio
+                text: !lambda 'return id(hora_atual).now().strftime("%H:%M");'
+            - lvgl.label.update:
+                id: label_data
+                text: !lambda 'return id(hora_atual).now().strftime("%d/%m/%Y");'

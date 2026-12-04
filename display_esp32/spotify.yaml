@@ -1,0 +1,488 @@
+globals:
+  - id: spotify_comando_pendente
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  - id: spotify_comando_tipo
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+  - id: spotify_estado_anterior
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+
+  - id: spotify_titulo_anterior
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+
+  - id: spotify_content_id_anterior
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+
+  - id: spotify_duracao_segundos
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+
+  - id: spotify_posicao_segundos
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+
+  - id: spotify_posicao_recebida_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+sensor:
+  - platform: homeassistant
+    id: spotify_media_duration
+    entity_id: media_player.escritorio_spotify
+    attribute: media_duration
+    internal: true
+    on_value:
+      then:
+        - lambda: 'id(spotify_duracao_segundos) = (x > 0.0f) ? x : 0.0f;'
+        - if:
+            condition:
+              lambda: 'return x > 0.0f;'
+            then:
+              - lvgl.widget.show: barra_progresso_spotify
+            else:
+              - lvgl.widget.hide: barra_progresso_spotify
+
+  - platform: homeassistant
+    id: spotify_media_position
+    entity_id: media_player.escritorio_spotify
+    attribute: media_position
+    internal: true
+    on_value:
+      then:
+        - lambda: |-
+            if (x >= 0.0f) id(spotify_posicao_segundos) = x;
+            id(spotify_posicao_recebida_ms) = millis();
+
+text_sensor:
+  - platform: homeassistant
+    id: spotify_estado
+    entity_id: sensor.display_spotify_estado
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: label_spotify_play_pause
+            text: !lambda 'return (x == "playing") ? std::string("\U000F03E4") : std::string("\U000F040A");'
+        - if:
+            condition:
+              lambda: 'return x == "playing" || x == "paused";'
+            then:
+              - lvgl.widget.show: botao_retorno_spotify
+            else:
+              - lvgl.widget.hide: botao_retorno_spotify
+        - if:
+            condition:
+              lambda: 'return x != "paused";'
+            then:
+              - globals.set:
+                  id: manter_relogio
+                  value: 'false'
+        - if:
+            condition:
+              lambda: 'return x == "paused";'
+            then:
+              - script.execute: temporizador_spotify_pausado
+            else:
+              - script.stop: temporizador_spotify_pausado
+        - if:
+            condition:
+              lambda: 'return x == "playing";'
+            then:
+              - lambda: 'id(spotify_posicao_recebida_ms) = millis();'
+        - if:
+            condition:
+              lambda: 'return id(sistema_pronto) && (id(tela_atual) == 1 || id(tela_atual) == 3);'
+            then:
+              - script.execute: atualizar_tela_inicial
+
+  - platform: homeassistant
+    id: spotify_titulo
+    entity_id: sensor.display_spotify_titulo
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: label_spotify_titulo
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: spotify_artista
+    entity_id: sensor.display_spotify_artista
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: label_spotify_artista
+            text: !lambda return x;
+
+  - platform: homeassistant
+    id: spotify_media_content_id
+    entity_id: media_player.escritorio_spotify
+    attribute: media_content_id
+    on_value:
+      then:
+        - lambda: |-
+            id(spotify_posicao_segundos) = 0.0f;
+            id(spotify_posicao_recebida_ms) = millis();
+        - lvgl.bar.update:
+            id: barra_progresso_spotify
+            value: 0
+
+script:
+  - id: atualizar_tela_inicial
+    mode: restart
+    then:
+      - globals.set:
+          id: relogio_iluminado
+          value: 'false'
+      - if:
+          condition:
+            lambda: |-
+              return !id(manter_relogio) && id(spotify_estado).has_state() &&
+                     (id(spotify_estado).state == "playing" || id(spotify_estado).state == "paused");
+          then:
+            - globals.set:
+                id: tela_atual
+                value: '3'
+            - lvgl.page.show: spotify_page
+          else:
+            - globals.set:
+                id: tela_atual
+                value: '1'
+            - lvgl.page.show: descanso_page
+
+  - id: temporizador_spotify_pausado
+    mode: restart
+    then:
+      - delay: 60s
+      - if:
+          condition:
+            lambda: |-
+              return id(sistema_pronto) && id(spotify_estado).has_state() &&
+                     id(spotify_estado).state == "paused";
+          then:
+            - globals.set:
+                id: tela_atual
+                value: '1'
+            - script.stop: temporizador_descanso
+            - lvgl.page.show: descanso_page
+            - script.execute: ajustar_brilho_descanso
+
+  - id: restaurar_botoes_spotify
+    mode: restart
+    then:
+      - lvgl.widget.hide: spinner_spotify_play_pause
+      - lvgl.widget.hide: spinner_spotify_proxima
+      - lvgl.widget.show: label_spotify_play_pause
+      - lvgl.widget.show: label_spotify_proxima
+
+  - id: aguardar_confirmacao_spotify
+    mode: restart
+    then:
+      - wait_until:
+          timeout: 15s
+          condition:
+            lambda: |-
+              if (!id(spotify_comando_pendente)) return true;
+              if (id(spotify_comando_tipo) == 1) {
+                return id(spotify_estado).has_state() &&
+                       id(spotify_estado).state != id(spotify_estado_anterior);
+              }
+              if (id(spotify_comando_tipo) == 2) {
+                if (id(spotify_media_content_id).has_state() &&
+                    !id(spotify_media_content_id).state.empty() &&
+                    !id(spotify_content_id_anterior).empty()) {
+                  return id(spotify_media_content_id).state != id(spotify_content_id_anterior);
+                }
+                return id(spotify_titulo).has_state() &&
+                       id(spotify_titulo).state != id(spotify_titulo_anterior);
+              }
+              return false;
+      - if:
+          condition:
+            lambda: 'return id(spotify_comando_pendente);'
+          then:
+            - globals.set:
+                id: spotify_comando_pendente
+                value: 'false'
+            - globals.set:
+                id: spotify_comando_tipo
+                value: '0'
+            - script.execute: restaurar_botoes_spotify
+            - script.execute: temporizador_descanso
+
+lvgl:
+  pages:
+    - id: spotify_page
+      bg_color: 0x000000
+      bg_opa: COVER
+      scrollable: false
+      scrollbar_mode: "off"
+      widgets:
+        - label:
+            id: label_spotify_titulo
+            x: 18
+            y: 18
+            width: 284
+            height: 36
+            text_align: CENTER
+            clickable: false
+            text_font: fonte_titulo_musica
+            long_mode: SCROLL
+            text: "Aguardando musica..."
+
+        - label:
+            id: label_spotify_artista
+            x: 18
+            y: 58
+            width: 284
+            height: 26
+            text_align: CENTER
+            clickable: false
+            text_font: fonte_artista
+            text_color: 0xAAAAAA
+            long_mode: DOT
+            text: "Spotify"
+
+        - bar:
+            id: barra_progresso_spotify
+            align: TOP_LEFT
+            x: 18
+            y: 94
+            width: 284
+            height: 5
+            min_value: 0
+            max_value: 1000
+            value: 0
+            animated: false
+            clickable: false
+            scrollable: false
+            radius: 3
+            bg_color: 0x333333
+            bg_opa: COVER
+            indicator:
+              bg_color: 0x1DB954
+              radius: 3
+            hidden: true
+
+        - button:
+            id: botao_spotify_play_pause
+            align: TOP_LEFT
+            x: 58
+            y: 122
+            width: 78
+            height: 78
+            radius: 39
+            bg_color: 0x1DB954
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            adv_hittest: true
+            ext_click_area: 8
+            press_lock: true
+            pressed:
+              bg_color: 0x168A43
+            widgets:
+              - label:
+                  id: label_spotify_play_pause
+                  align: CENTER
+                  clickable: false
+                  text_font: mdi_spotify_controls
+                  text: "\U000F03E4"
+              - spinner:
+                  id: spinner_spotify_play_pause
+                  align: CENTER
+                  width: 36
+                  height: 36
+                  spin_time: 700ms
+                  arc_length: 100deg
+                  arc_width: 5
+                  arc_opa: TRANSP
+                  hidden: true
+                  clickable: false
+                  indicator:
+                    arc_color: 0xFFFFFF
+                    arc_opa: COVER
+            on_press:
+              - if:
+                  condition:
+                    lambda: 'return !id(spotify_comando_pendente);'
+                  then:
+                    - globals.set:
+                        id: spotify_comando_pendente
+                        value: 'true'
+                    - globals.set:
+                        id: spotify_comando_tipo
+                        value: '1'
+                    - lambda: 'id(spotify_estado_anterior) = id(spotify_estado).state;'
+                    - lvgl.widget.hide: label_spotify_play_pause
+                    - lvgl.widget.show: spinner_spotify_play_pause
+                    - homeassistant.action:
+                        action: script.display_spotify_play_pause
+                        on_error:
+                          - globals.set:
+                              id: spotify_comando_pendente
+                              value: 'false'
+                          - globals.set:
+                              id: spotify_comando_tipo
+                              value: '0'
+                          - script.execute: restaurar_botoes_spotify
+                          - logger.log:
+                              level: ERROR
+                              format: "Falha ao enviar Play/Pause ao Home Assistant"
+                    - if:
+                        condition:
+                          lambda: 'return id(spotify_comando_pendente);'
+                        then:
+                          - script.execute: aguardar_confirmacao_spotify
+
+        - button:
+            id: botao_spotify_proxima
+            align: TOP_LEFT
+            x: 184
+            y: 122
+            width: 78
+            height: 78
+            radius: 39
+            bg_color: 0x1DB954
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            adv_hittest: true
+            ext_click_area: 8
+            press_lock: true
+            pressed:
+              bg_color: 0x168A43
+            widgets:
+              - label:
+                  id: label_spotify_proxima
+                  align: CENTER
+                  clickable: false
+                  text_font: mdi_spotify_controls
+                  text: "\U000F04AD"
+              - spinner:
+                  id: spinner_spotify_proxima
+                  align: CENTER
+                  width: 36
+                  height: 36
+                  spin_time: 700ms
+                  arc_length: 100deg
+                  arc_width: 5
+                  arc_opa: TRANSP
+                  hidden: true
+                  clickable: false
+                  indicator:
+                    arc_color: 0xFFFFFF
+                    arc_opa: COVER
+            on_press:
+              - if:
+                  condition:
+                    lambda: 'return !id(spotify_comando_pendente);'
+                  then:
+                    - globals.set:
+                        id: spotify_comando_pendente
+                        value: 'true'
+                    - globals.set:
+                        id: spotify_comando_tipo
+                        value: '2'
+                    - lambda: |-
+                        id(spotify_titulo_anterior) = id(spotify_titulo).state;
+                        id(spotify_content_id_anterior) = id(spotify_media_content_id).has_state()
+                            ? id(spotify_media_content_id).state : "";
+                    - lvgl.widget.hide: label_spotify_proxima
+                    - lvgl.widget.show: spinner_spotify_proxima
+                    - homeassistant.action:
+                        action: script.display_spotify_proxima
+                        on_error:
+                          - globals.set:
+                              id: spotify_comando_pendente
+                              value: 'false'
+                          - globals.set:
+                              id: spotify_comando_tipo
+                              value: '0'
+                          - script.execute: restaurar_botoes_spotify
+                          - logger.log:
+                              level: ERROR
+                              format: "Falha ao enviar Proxima faixa ao Home Assistant"
+                    - if:
+                        condition:
+                          lambda: 'return id(spotify_comando_pendente);'
+                        then:
+                          - script.execute: aguardar_confirmacao_spotify
+
+        - button:
+            id: botao_spotify_relogio
+            x: 0
+            y: 212
+            width: 40
+            height: 26
+            bg_opa: TRANSP
+            border_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  clickable: false
+                  text: "\U000F0954"
+                  text_font: mdi_nav_icons
+            on_short_click:
+              - script.execute: voltar_para_relogio
+
+        - button:
+            id: botao_spotify_dispositivos
+            x: 280
+            y: 212
+            width: 40
+            height: 26
+            bg_opa: TRANSP
+            border_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  align: CENTER
+                  clickable: false
+                  text: "\U000F0FB0"
+                  text_font: mdi_nav_icons
+            on_short_click:
+              - globals.set:
+                  id: manter_relogio
+                  value: 'false'
+              - globals.set:
+                  id: tela_atual
+                  value: '2'
+              - script.execute: aplicar_brilho_ativo
+              - script.execute: aplicar_layout
+              - script.execute: temporizador_descanso
+
+interval:
+  - interval: 1s
+    then:
+      - lvgl.bar.update:
+          id: barra_progresso_spotify
+          value: !lambda |-
+            const float duration = id(spotify_duracao_segundos);
+            if (duration <= 0.0f) return 0;
+            float position = id(spotify_posicao_segundos);
+            if (id(spotify_estado).has_state() &&
+                id(spotify_estado).state == "playing" &&
+                id(spotify_posicao_recebida_ms) != 0) {
+              position += (millis() - id(spotify_posicao_recebida_ms)) / 1000.0f;
+            }
+            if (position < 0.0f) position = 0.0f;
+            if (position > duration) position = duration;
+            return static_cast<int>((position / duration) * 1000.0f);
