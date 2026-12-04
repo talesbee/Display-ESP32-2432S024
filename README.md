@@ -143,16 +143,19 @@ script:
 
 ## Entidades Expostas pelo ESP32
 
-Após conectar o dispositivo via integração ESPHome (usando como exemplo o nome `display_escritorio`), as seguintes entidades ficarão disponíveis no Home Assistant:
+Os IDs das entidades no Home Assistant são gerados automaticamente a partir do **nome escolhido na instalação**, convertido para letras minúsculas, sem acentos e com espaços substituídos por sublinhados (`_`):
 
-* `select.display_escritorio_modo_display`: Alterna entre `Automatico`, `Brilho Configurado` e `Desligado`.
+| Nome informado no `install.sh` | Prefixo gerado (`<prefixo>`) |
+| :--- | :--- |
+| `"Display Escritório"` | `display_escritorio` |
+| `"Display Quarto"` | `display_quarto` |
+| `"Painel Sala"` | `painel_sala` |
 
-* `light.display_escritorio_brilho_display`: Controle direto do backlight PWM.
+Após adicionar o dispositivo na integração **ESPHome** do Home Assistant, as seguintes entidades ficarão disponíveis:
 
-* `light.display_escritorio_led_rgb_fisico`: Controle do LED RGB integrado à placa.
-
-* `sensor.display_escritorio_temperatura_display`: Temperatura ambiente (°C) do sensor AHT10.
-
-* `sensor.display_escritorio_umidade_display`: Umidade relativa (%) do sensor AHT10.
-
-* `sensor.display_escritorio_luminosidade_display`: Tensão medida no divisor resistivo do LDR (V).
+* `select.<prefixo>_modo_display`: Alterna entre `Automatico`, `Brilho Configurado` e `Desligado`.
+* `light.<prefixo>_brilho_display`: Controle direto do backlight PWM.
+* `light.<prefixo>_led_rgb_fisico`: Controle do LED RGB integrado à placa.
+* `sensor.<prefixo>_temperatura_display`: Temperatura ambiente (°C) do sensor AHT10.
+* `sensor.<prefixo>_umidade_display`: Umidade relativa (%) do sensor AHT10.
+* `sensor.<prefixo>_luminosidade_display`: Tensão medida no divisor resistivo do LDR (V).
