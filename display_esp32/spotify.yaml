@@ -42,7 +42,7 @@ globals:
 sensor:
   - platform: homeassistant
     id: spotify_media_duration
-    entity_id: media_player.escritorio_spotify
+    entity_id: ${spotify_entity}
     attribute: media_duration
     internal: true
     on_value:
@@ -58,7 +58,7 @@ sensor:
 
   - platform: homeassistant
     id: spotify_media_position
-    entity_id: media_player.escritorio_spotify
+    entity_id: ${spotify_entity}
     attribute: media_position
     internal: true
     on_value:
@@ -70,7 +70,7 @@ sensor:
 text_sensor:
   - platform: homeassistant
     id: spotify_estado
-    entity_id: sensor.display_spotify_estado
+    entity_id: sensor.${device_prefix}_spotify_estado
     on_value:
       then:
         - lvgl.label.update:
@@ -110,7 +110,7 @@ text_sensor:
 
   - platform: homeassistant
     id: spotify_titulo
-    entity_id: sensor.display_spotify_titulo
+    entity_id: sensor.${device_prefix}_spotify_titulo
     on_value:
       then:
         - lvgl.label.update:
@@ -119,7 +119,7 @@ text_sensor:
 
   - platform: homeassistant
     id: spotify_artista
-    entity_id: sensor.display_spotify_artista
+    entity_id: sensor.${device_prefix}_spotify_artista
     on_value:
       then:
         - lvgl.label.update:
@@ -128,7 +128,7 @@ text_sensor:
 
   - platform: homeassistant
     id: spotify_media_content_id
-    entity_id: media_player.escritorio_spotify
+    entity_id: ${spotify_entity}
     attribute: media_content_id
     on_value:
       then:
@@ -329,7 +329,7 @@ lvgl:
                     - lvgl.widget.hide: label_spotify_play_pause
                     - lvgl.widget.show: spinner_spotify_play_pause
                     - homeassistant.action:
-                        action: script.display_spotify_play_pause
+                        action: script.${device_prefix}_spotify_play_pause
                         on_error:
                           - globals.set:
                               id: spotify_comando_pendente
@@ -403,7 +403,7 @@ lvgl:
                     - lvgl.widget.hide: label_spotify_proxima
                     - lvgl.widget.show: spinner_spotify_proxima
                     - homeassistant.action:
-                        action: script.display_spotify_proxima
+                        action: script.${device_prefix}_spotify_proxima
                         on_error:
                           - globals.set:
                               id: spotify_comando_pendente
