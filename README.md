@@ -2,40 +2,105 @@
 
 Interface gráfica embarcada em **LVGL** para a placa **ESP32-2432S024** (display TFT ST7789V 2.4" 320x240 com touch resistivo XPT2046), integrada ao **Home Assistant** via ESPHome.
 
-O projeto transforma o display em uma central de mesa ou parede com relógio, monitoramento climático local, controle adaptativo de iluminação e acionamento dinâmico de dispositivos e mídia (Spotify).
-
----
+O projeto transforma o display em uma central de mesa ou parede com relógio, monitoramento climático local, controle adaptativo de iluminação e acionamento dinâmico de dispositivos e mídia (Spotify) — com suporte a **múltiplos displays** na mesma casa através de prefixos isolados.
 
 ## Funcionalidades Principais
 
 * **Tela de Descanso (Relógio e Clima):** Exibe hora, data sincronizada com o Home Assistant, temperatura e umidade locais lidas via sensor **AHT10** (I2C).
+
 * **Gerenciamento Inteligente de Brilho (3 Modos):**
+
   * **Automático:** Ajusta o backlight continuamente com base na leitura do sensor LDR frontal, respeitando os limites mínimo e máximo configurados no Home Assistant.
+
   * **Brilho Configurado:** Mantém o brilho fixo no percentual definido como máximo no Home Assistant.
+
   * **Desligado:** Apaga completamente o backlight da tela. Tocar na tela apagada apenas a reativa para o modo Automático sem acionar botões acidentalmente.
+
 * **Controle Dinâmico de Dispositivos (1 a 4 Slots):** O layout da tela de controles se reorganiza automaticamente conforme a quantidade de botões selecionada no Home Assistant (`1`, `2`, `3` ou `4`), refletindo nome, ícone e estado (`on`, `off` ou indisponível) em tempo real.
+
 * **Player Spotify Dedicado:** Assume a tela automaticamente quando há música tocando ou pausada, exibindo título com rolagem, artista, barra de progresso interpolada localmente e controles de *Play/Pause* e *Próxima Faixa* com feedback visual de carregamento (*spinner*).
 
----
+## Pré-requisitos (Integração Spotify)
+
+Para que a tela dedicada de mídia e o monitoramento de reprodução funcionem, o **Spotify** precisa estar previamente integrado e autenticado no seu Home Assistant:
+
+1. No Home Assistant, acesse **Configurações → Dispositivos e Serviços → Adicionar Integração** e procure por **Spotify** (ou utilize o add-on *Spotify Connect* / *Music Assistant*, caso prefira controlar um player local).
+2. Conclua a autenticação com a sua conta Spotify (exige conta *Spotify Premium* para controle de reprodução via API).
+3. Após concluir, acesse **Configurações → Dispositivos e Serviços → Entidades**, filtre por `media_player` e anote o **ID da entidade** criada (por exemplo: `media_player.spotify_seu_nome` ou `media_player.escritorio_spotify`). Você precisará informar esse ID no comando de instalação abaixo.
+
+## Instalação Rápida (Comando Único)
+
+O repositório inclui um script automatizado (`install.sh`) que configura tanto o **Home Assistant** (criando um *Package* isolado com todos os helpers, sensores template e scripts) quanto o **ESPHome** (baixando os módulos e gerando o arquivo YAML com o nome escolhido).
+
+### 1. Execute o instalador no terminal do Home Assistant
+
+Abra o terminal do Home Assistant (via add-on *Terminal & SSH* ou *Studio Code Server*) e rode o comando passando o **nome do display** e o **ID da entidade do Spotify** obtido no passo anterior:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/talesbee/Display-ESP32-2432S024/main/install.sh | bash -s -- "Display Escritorio" "media_player.escritorio_spotify"
+```
+
+*(Caso execute sem argumentos, o script solicitará o nome e a entidade interativamente).*
+
+**O que o script faz automaticamente:**
+
+1. Habilita `packages: !include_dir_named packages` no `configuration.yaml` (caso ainda não esteja ativo).
+
+2. Gera o pacote `/config/packages/display_escritorio.yaml` contendo todos os `input_number`, `input_select`, `input_text`, `template sensors` e `scripts` já prefixados e apontando para a sua entidade do Spotify.
+
+3. Baixa a base modular do firmware para `/config/esphome/display_esp32_base/` e cria o dispositivo `/config/esphome/display-escritorio.yaml` pronto para compilar.
+
+> **Múltiplos Displays:** Para adicionar um segundo display em outro cômodo, basta rodar o mesmo comando alterando o nome (ex: `"Display Quarto"`). Cada unidade terá suas próprias entidades isoladas sem conflito.
+
+### 2. Vincule seus dispositivos reais no pacote gerado
+
+Abra o arquivo gerado em `/config/packages/<nome_do_display>.yaml` e substitua os estados e ações de exemplo pelas entidades reais da sua casa (lâmpadas, tomadas, TV, ventilador, etc.):
+
+```yaml
+template:
+  - sensor:
+      - name: "Display Escritorio Botão 1 Estado"
+        unique_id: display_escritorio_botao_1_estado
+        state: "{{ states('light.luz_escritorio') }}" # <-- Sua entidade aqui
+```
+
+E na seção `script:` do mesmo arquivo, adicione a ação correspondente a cada slot:
+
+```yaml
+script:
+  display_escritorio_acionar_botao:
+    sequence:
+      - choose:
+          - conditions: "{{ slot == '1' }}"
+            sequence:
+              - action: homeassistant.toggle
+                target:
+                  entity_id: light.luz_escritorio # <-- Sua entidade aqui
+```
+
+### 3. Recarregue o Home Assistant e grave o firmware
+
+1. No Home Assistant, acesse **Ferramentas de Desenvolvedor → YAML** e clique em **Reiniciar** (necessário na primeira vez se `packages` foi habilitado agora) ou recarregue **Templates**, **Scripts** e **Helpers**.
+
+2. Verifique se o seu `/config/esphome/secrets.yaml` possui as chaves `wifi_ssid`, `wifi_password` e `key`.
+
+3. Abra o painel do **ESPHome**, localize o card **Display Escritorio** e clique em **Install** para gravar na placa.
 
 ## Hardware e Pinagem
 
-| Componente | Interface / Pino | Observações |
-| :--- | :--- | :--- |
-| **Display TFT (ST7789V)** | SPI (`CLK: 14`, `MOSI: 13`, `MISO: 12`, `CS: 15`, `DC: 2`) | Orientação paisagem (`rotation: 270`, 320x240 px) |
-| **Touchscreen (XPT2046)** | SPI compartilhado (`CS: 33`, `IRQ: 36`) | Calibrado para toque resistivo |
-| **Backlight LCD** | PWM (`GPIO27`) | Frequência 1000 Hz |
-| **LED RGB Frontal** | PWM (`R: 4`, `G: 16`, `B: 17`) | Ânodo comum (`inverted: true`) |
-| **Sensor LDR (Luz)** | ADC (`GPIO34`, atenuação `12dB`) | Calibrado com resistor R15 de `100kΩ` (`0.14V` claro a `3.00V` escuro) |
-| **Sensor AHT10 (Clima)** | I2C (`SDA: 21`, `SCL: 22`, endereço `0x38`) | Leitura de temperatura e umidade a cada 30s |
+| Componente | Interface / Pino | Observações | 
+| ----- | ----- | ----- | 
+| **Display TFT (ST7789V)** | SPI (`CLK: 14`, `MOSI: 13`, `MISO: 12`, `CS: 15`, `DC: 2`) | Orientação paisagem (`rotation: 270`, 320x240 px) | 
+| **Touchscreen (XPT2046)** | SPI compartilhado (`CS: 33`, `IRQ: 36`) | Calibrado para toque resistivo | 
+| **Backlight LCD** | PWM (`GPIO27`) | Frequência 1000 Hz | 
+| **LED RGB Frontal** | PWM (`R: 4`, `G: 16`, `B: 17`) | Ânodo comum (`inverted: true`) | 
+| **Sensor LDR (Luz)** | ADC (`GPIO34`, atenuação `12dB`) | Calibrado com resistor R15 de `100kΩ` (`0.14V` claro a `3.00V` escuro) | 
+| **Sensor AHT10 (Clima)** | I2C (`SDA: 21`, `SCL: 22`, endereço `0x38`) | Leitura de temperatura e umidade a cada 30s | 
 
----
-
-## Estrutura do Projeto
-
-O código é modularizado utilizando `packages` do ESPHome para facilitar a manutenção:
+## Estrutura do Repositório
 
 ```text
+├── install.sh                    # Instalador automatizado (Home Assistant + ESPHome)
 ├── display.yaml                  # Configuração base, hardware, touchscreen e telas iniciais
 ├── fonts/
 │   └── materialdesignicons-webfont.ttf
@@ -46,202 +111,48 @@ O código é modularizado utilizando `packages` do ESPHome para facilitar a manu
     └── spotify.yaml              # Sincronização de mídia, barra de progresso e comandos Spotify
 ```
 
----
-
 ## Guia de Uso na Tela
 
 ### 1. Tela do Relógio (Descanso)
+
 * **1º Toque (no modo Automático):** Ilumina a tela em 100% por 10 segundos para facilitar a leitura no escuro.
+
 * **2º Toque (ou 1º toque no modo Brilho Configurado):** Abre a tela de controles de dispositivos.
+
 * **Ícone Verde (Canto Inferior Esquerdo):** Aparece apenas quando o Spotify está ativo (`playing` ou `paused`) e abre a tela do player.
+
 * **Ícone de Brilho (Canto Inferior Direito):** Alterna ciclicamente entre os modos **Automático**, **Brilho Configurado** e **Desligado**.
 
 ### 2. Tela de Controles
+
 * Exibe de **1 a 4 botões** com borda branca (desligado), verde (ligado) ou vermelha (indisponível).
+
 * **Ícone de Relógio (Canto Inferior Esquerdo):** Retorna imediatamente para a tela do relógio.
+
 * **Retorno Automático:** Volta sozinho para o relógio (ou Spotify, se estiver tocando) após **30 segundos** sem interação.
 
 ### 3. Tela do Spotify
+
 * **Botões Centrais:** *Play/Pause* e *Próxima faixa*. Exibem um indicador giratório até que o Home Assistant confirme a mudança de estado.
+
 * **Ícone de Relógio (Canto Inferior Esquerdo):** Volta para o relógio e mantém nele mesmo com música tocando.
+
 * **Ícone de Dispositivos (Canto Inferior Direito):** Abre a tela de controles.
+
 * **Timeout de Pausa:** Se a música ficar pausada por **60 segundos**, a tela retorna automaticamente para o relógio.
 
----
+## Entidades Expostas pelo ESP32
 
-## Configuração Necessária no Home Assistant
+Após conectar o dispositivo via integração ESPHome (usando como exemplo o nome `display_escritorio`), as seguintes entidades ficarão disponíveis no Home Assistant:
 
-Para que o display saia da tela de carregamento inicial, todas as entidades abaixo precisam existir e estar disponíveis no Home Assistant.
+* `select.display_escritorio_modo_display`: Alterna entre `Automatico`, `Brilho Configurado` e `Desligado`.
 
-### 1. Helpers (`input_number`, `input_select`, `input_text`)
+* `light.display_escritorio_brilho_display`: Controle direto do backlight PWM.
 
-Adicione ao seu `configuration.yaml` (ou crie via interface em **Configurações → Dispositivos e Serviços → Helpers**):
+* `light.display_escritorio_led_rgb_fisico`: Controle do LED RGB integrado à placa.
 
-```yaml
-input_number:
-  display_brilho_minimo:
-    name: "Display - Brilho Mínimo"
-    min: 1
-    max: 100
-    step: 1
-    unit_of_measurement: "%"
-    icon: mdi:brightness-4
+* `sensor.display_escritorio_temperatura_display`: Temperatura ambiente (°C) do sensor AHT10.
 
-  display_brilho_maximo:
-    name: "Display - Brilho Máximo"
-    min: 5
-    max: 100
-    step: 1
-    unit_of_measurement: "%"
-    icon: mdi:brightness-7
+* `sensor.display_escritorio_umidade_display`: Umidade relativa (%) do sensor AHT10.
 
-input_select:
-  display_quantidade_botoes:
-    name: "Display - Quantidade de Botões"
-    options:
-      - "1"
-      - "2"
-      - "3"
-      - "4"
-    icon: mdi:view-grid
-
-  display_botao_1_icone:
-    name: "Display - Botão 1 Ícone"
-    options: ["lightbulb", "lightbulb-outline", "power", "television", "fan"]
-  display_botao_2_icone:
-    name: "Display - Botão 2 Ícone"
-    options: ["lightbulb", "lightbulb-outline", "power", "television", "fan"]
-  display_botao_3_icone:
-    name: "Display - Botão 3 Ícone"
-    options: ["lightbulb", "lightbulb-outline", "power", "television", "fan"]
-  display_botao_4_icone:
-    name: "Display - Botão 4 Ícone"
-    options: ["lightbulb", "lightbulb-outline", "power", "television", "fan"]
-
-input_text:
-  display_botao_1_nome:
-    name: "Display - Botão 1 Nome"
-    max: 24
-  display_botao_2_nome:
-    name: "Display - Botão 2 Nome"
-    max: 24
-  display_botao_3_nome:
-    name: "Display - Botão 3 Nome"
-    max: 24
-  display_botao_4_nome:
-    name: "Display - Botão 4 Nome"
-    max: 24
-```
-
-### 2. Sensores Template (Estados dos Botões e Spotify)
-
-Substitua as entidades de exemplo (`light.escritorio`, `switch.ventilador`, etc.) pelas entidades reais da sua casa e ajuste `media_player.escritorio_spotify` caso o ID do seu player seja diferente (lembrando de atualizar também em `display_esp32/spotify.yaml`):
-
-```yaml
-template:
-  - sensor:
-      # Estados dos 4 slots (devem retornar "on", "off" ou outro valor para indisponível)
-      - name: "Display Botão 1 Estado"
-        unique_id: display_botao_1_estado
-        state: "{{ states('light.luz_escritorio') }}"
-
-      - name: "Display Botão 2 Estado"
-        unique_id: display_botao_2_estado
-        state: "{{ states('switch.ventilador_escritorio') }}"
-
-      - name: "Display Botão 3 Estado"
-        unique_id: display_botao_3_estado
-        state: "{{ states('media_player.tv_escritorio') }}"
-
-      - name: "Display Botão 4 Estado"
-        unique_id: display_botao_4_estado
-        state: "{{ states('light.fita_led') }}"
-
-      # Metadados do Spotify
-      - name: "Display Spotify Estado"
-        unique_id: display_spotify_estado
-        state: "{{ states('media_player.escritorio_spotify') }}"
-
-      - name: "Display Spotify Título"
-        unique_id: display_spotify_titulo
-        state: "{{ state_attr('media_player.escritorio_spotify', 'media_title') or 'Sem mídia' }}"
-
-      - name: "Display Spotify Artista"
-        unique_id: display_spotify_artista
-        state: "{{ state_attr('media_player.escritorio_spotify', 'media_artist') or 'Spotify' }}"
-```
-
-### 3. Scripts de Acionamento (`scripts.yaml`)
-
-Crie os três scripts que o display chama ao pressionar os botões físicos na tela:
-
-```yaml
-display_acionar_botao:
-  alias: "Display - Acionar Botão"
-  mode: parallel
-  fields:
-    slot:
-      description: "Número do slot pressionado (1 a 4)"
-  sequence:
-    - choose:
-        - conditions: "{{ slot == '1' }}"
-          sequence:
-            - action: homeassistant.toggle
-              target:
-                entity_id: light.luz_escritorio
-        - conditions: "{{ slot == '2' }}"
-          sequence:
-            - action: homeassistant.toggle
-              target:
-                entity_id: switch.ventilador_escritorio
-        - conditions: "{{ slot == '3' }}"
-          sequence:
-            - action: homeassistant.toggle
-              target:
-                entity_id: media_player.tv_escritorio
-        - conditions: "{{ slot == '4' }}"
-          sequence:
-            - action: homeassistant.toggle
-              target:
-                entity_id: light.fita_led
-
-display_spotify_play_pause:
-  alias: "Display - Spotify Play/Pause"
-  sequence:
-    - action: media_player.media_play_pause
-      target:
-        entity_id: media_player.escritorio_spotify
-
-display_spotify_proxima:
-  alias: "Display - Spotify Próxima Faixa"
-  sequence:
-    - action: media_player.media_next_track
-      target:
-        entity_id: media_player.escritorio_spotify
-```
-
----
-
-## Entidades Expostas pelo ESP32 no Home Assistant
-
-Após conectar o dispositivo via integração ESPHome, as seguintes entidades ficarão disponíveis para uso em automações e dashboards:
-
-* `select.display_esp32_modo_display`: Alterna entre `Automatico`, `Brilho Configurado` e `Desligado`.
-* `light.display_esp32_brilho_display`: Controle direto do backlight PWM.
-* `light.display_esp32_led_rgb_fisico`: Controle do LED RGB integrado à placa.
-* `sensor.display_esp32_temperatura_display`: Temperatura ambiente (°C) do sensor AHT10.
-* `sensor.display_esp32_umidade_display`: Umidade relativa (%) do sensor AHT10.
-* `sensor.display_esp32_luminosidade_display`: Tensão medida no divisor resistivo do LDR (V).
-
----
-
-## Instalação e Compilação
-
-1. Crie um arquivo `secrets.yaml` na raiz do ESPHome contendo:
-   ```yaml
-   wifi_ssid: "SEU_WIFI"
-   wifi_password: "SUA_SENHA_WIFI"
-   key: "SUA_CHAVE_API_ESPHOME_BASE64"
-   ```
-2. Compile e faça o upload via ESPHome (`esphome run display.yaml`).
-3. Na primeira inicialização, a tela permanecerá no spinner *"Carregando configuração..."* até que todos os helpers e sensores template acima tenham um estado válido no Home Assistant.
+* `sensor.display_escritorio_luminosidade_display`: Tensão medida no divisor resistivo do LDR (V).
