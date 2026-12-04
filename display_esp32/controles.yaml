@@ -1,7 +1,7 @@
 text_sensor:
   - platform: homeassistant
     id: quantidade_botoes
-    entity_id: input_select.display_quantidade_botoes
+    entity_id: input_select.${device_prefix}_quantidade_botoes
     on_value:
       then:
         - if:
@@ -13,7 +13,7 @@ text_sensor:
   # --- Slot 1 ---
   - platform: homeassistant
     id: nome_1
-    entity_id: input_text.display_botao_1_nome
+    entity_id: input_text.${device_prefix}_botao_1_icone
     on_value:
       then:
         - lvgl.label.update:
@@ -22,7 +22,7 @@ text_sensor:
 
   - platform: homeassistant
     id: icone_1
-    entity_id: input_select.display_botao_1_icone
+    entity_id: input_select.${device_prefix}_botao_1_nome
     on_value:
       then:
         - script.execute:
@@ -32,7 +32,7 @@ text_sensor:
 
   - platform: homeassistant
     id: estado_slot_1
-    entity_id: sensor.display_botao_1_estado
+    entity_id: sensor.${device_prefix}_botao_1_estado
     on_value:
       then:
         - lvgl.widget.update:
@@ -44,7 +44,7 @@ text_sensor:
   # --- Slot 2 ---
   - platform: homeassistant
     id: nome_2
-    entity_id: input_text.display_botao_2_nome
+    entity_id: input_text.${device_prefix}_botao_1_nome
     on_value:
       then:
         - lvgl.label.update:
@@ -53,7 +53,7 @@ text_sensor:
 
   - platform: homeassistant
     id: icone_2
-    entity_id: input_select.display_botao_2_icone
+    entity_id: input_select.${device_prefix}_botao_2_icone
     on_value:
       then:
         - script.execute:
@@ -63,7 +63,7 @@ text_sensor:
 
   - platform: homeassistant
     id: estado_slot_2
-    entity_id: sensor.display_botao_2_estado
+    entity_id: sensor.${device_prefix}_botao_2_estado
     on_value:
       then:
         - lvgl.widget.update:
@@ -75,7 +75,7 @@ text_sensor:
   # --- Slot 3 ---
   - platform: homeassistant
     id: nome_3
-    entity_id: input_text.display_botao_3_nome
+    entity_id: input_text.${device_prefix}_botao_1_nome
     on_value:
       then:
         - lvgl.label.update:
@@ -84,7 +84,7 @@ text_sensor:
 
   - platform: homeassistant
     id: icone_3
-    entity_id: input_select.display_botao_3_icone
+    entity_id: input_select.${device_prefix}_botao_3_icone
     on_value:
       then:
         - script.execute:
@@ -94,7 +94,7 @@ text_sensor:
 
   - platform: homeassistant
     id: estado_slot_3
-    entity_id: sensor.display_botao_3_estado
+    entity_id: sensor.${device_prefix}_botao_3_estado
     on_value:
       then:
         - lvgl.widget.update:
@@ -115,7 +115,7 @@ text_sensor:
 
   - platform: homeassistant
     id: icone_4
-    entity_id: input_select.display_botao_4_icone
+    entity_id: input_select.${device_prefix}_botao_4_icone
     on_value:
       then:
         - script.execute:
@@ -125,7 +125,7 @@ text_sensor:
 
   - platform: homeassistant
     id: estado_slot_4
-    entity_id: sensor.display_botao_4_estado
+    entity_id: sensor.${device_prefix}_botao_4_estado
     on_value:
       then:
         - lvgl.widget.update:
@@ -141,7 +141,7 @@ script:
       slot: string
     then:
       - homeassistant.action:
-          action: script.display_acionar_botao
+          action: script.${device_prefix}_acionar_botao
           data:
             slot: !lambda return slot;
           on_error:

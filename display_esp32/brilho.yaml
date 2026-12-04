@@ -61,7 +61,7 @@ sensor:
 
   - platform: homeassistant
     id: brilho_minimo_ha
-    entity_id: input_number.display_brilho_minimo
+    entity_id: input_number.${device_prefix}_brilho_minimo
     internal: true
     on_value:
       then:
@@ -73,7 +73,7 @@ sensor:
 
   - platform: homeassistant
     id: brilho_maximo_ha
-    entity_id: input_number.display_brilho_maximo
+    entity_id: input_number.${device_prefix}_brilho_maximo
     internal: true
     on_value:
       then:

@@ -1,6 +1,8 @@
 substitutions:
   device_name: "display-esp32"
   friendly_name: "Display ESP32"
+  device_prefix: "display"
+  spotify_entity: "media_player.escritorio_spotify"
 
 esphome:
   name: ${device_name}
